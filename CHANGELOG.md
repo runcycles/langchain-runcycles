@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `openai_cost` accepts `cache_write_per_million_usd` to price cache writes separately.
+  It uses the ordinary prompt rate when omitted.
+
 ## [0.4.0] - 2026-08-06
 
 ### Added

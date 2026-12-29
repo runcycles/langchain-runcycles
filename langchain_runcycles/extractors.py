@@ -106,6 +106,7 @@ def openai_cost(
     prompt_per_million_usd: float,
     completion_per_million_usd: float,
     cached_prompt_per_million_usd: float | None = None,
+    cache_write_per_million_usd: float | None = None,
 ) -> CostFn:
     """Build a ``cost_fn`` for OpenAI-shaped responses.
 
@@ -115,9 +116,9 @@ def openai_cost(
     per-million-token pricing and returns the total as a
     :class:`runcycles.Amount` in ``USD_MICROCENTS``.
 
-    Pass ``cached_prompt_per_million_usd`` to price cache reads separately;
-    without it, cached input uses the ordinary prompt rate for backward
-    compatibility. The keyword-only API forces callers to label the rates so they
+    Pass ``cached_prompt_per_million_usd`` for cache reads and
+    ``cache_write_per_million_usd`` for writes. Each omitted rate defaults to
+    the ordinary prompt rate. The keyword-only API forces callers to label the rates so they
     can't accidentally swap input and output pricing (which differ ~4x
     on most OpenAI models)."""
 
@@ -125,6 +126,7 @@ def openai_cost(
         prompt_per_million_usd=prompt_per_million_usd,
         completion_per_million_usd=completion_per_million_usd,
         cached_prompt_per_million_usd=cached_prompt_per_million_usd,
+        cache_write_per_million_usd=cache_write_per_million_usd,
     )
 
     def _cost_fn(result: Any) -> Amount:
@@ -132,15 +134,20 @@ def openai_cost(
         input_tokens = _token_count(usage, "input_tokens")
         output_tokens = _token_count(usage, "output_tokens")
         cached_tokens = _optional_detail_count(usage, "cache_read")
-        if cached_tokens > input_tokens:
-            raise ValueError("cached input token count cannot exceed total input_tokens.")
-        uncached_tokens = input_tokens - cached_tokens
+        write_tokens = _optional_detail_count(usage, "cache_creation")
+        uncached_tokens = input_tokens - cached_tokens - write_tokens
+        if uncached_tokens < 0:
+            raise ValueError("cache reads and writes cannot exceed total input_tokens.")
         cached_rate = cached_prompt_per_million_usd
         if cached_rate is None:
             cached_rate = prompt_per_million_usd
+        write_rate = cache_write_per_million_usd
+        if write_rate is None:
+            write_rate = prompt_per_million_usd
         usd = (
             uncached_tokens * prompt_per_million_usd
             + cached_tokens * cached_rate
+            + write_tokens * write_rate
             + output_tokens * completion_per_million_usd
         ) / 1_000_000
         microcents = int(round(usd * _USD_TO_MICROCENTS))

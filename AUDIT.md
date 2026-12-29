@@ -106,11 +106,14 @@ Both built-ins read `AIMessage.usage_metadata`, not provider-specific
 `llm_output` fields:
 
 - `openai_cost(prompt_per_million_usd, completion_per_million_usd,
-  cached_prompt_per_million_usd=None)`
+  cached_prompt_per_million_usd=None, cache_write_per_million_usd=None)`
 - `anthropic_cost(input_per_million_usd, output_per_million_usd,
   cache_read_per_million_usd=None, cache_creation_per_million_usd=None,
   cache_creation_5m_per_million_usd=None,
   cache_creation_1h_per_million_usd=None)`
+
+OpenAI reads and writes use the normalized `cache_read` and `cache_creation` counts.
+Each is part of the total input. Omitted rates default to the ordinary prompt rate.
 
 Cache counts come from normalized `input_token_details`, including Anthropic's
 5-minute and 1-hour cache-creation breakdown. Omitted tier rates fall back to
