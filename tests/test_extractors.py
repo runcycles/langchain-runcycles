@@ -67,6 +67,29 @@ def test_openai_cost_prices_cached_input_separately() -> None:
     assert cost_fn(response).amount == 200_000
 
 
+def test_openai_cost_prices_cache_writes_without_double_charging_input() -> None:
+    cost_fn = openai_cost(
+        prompt_per_million_usd=2.00,
+        completion_per_million_usd=10.00,
+        cache_write_per_million_usd=2.50,
+    )
+    response = _model_response_with_usage(1_000, 0, {"cache_creation": 1_000})
+    assert cost_fn(response).amount == 250_000
+
+
+@pytest.mark.parametrize("write_rate, expected", [(2.50, 229_000), (None, 214_000), (0.0, 154_000)])
+def test_openai_cost_prices_mixed_cache_usage(write_rate: float | None, expected: int) -> None:
+    cost_fn = openai_cost(
+        prompt_per_million_usd=2.00,
+        completion_per_million_usd=10.00,
+        cached_prompt_per_million_usd=0.20,
+        cache_write_per_million_usd=write_rate,
+    )
+    # 500 ordinary inputs, 200 reads, 300 writes and 50 outputs.
+    response = _model_response_with_usage(1_000, 50, {"cache_read": 200, "cache_creation": 300})
+    assert cost_fn(response).amount == expected
+
+
 def test_anthropic_cost_prices_cache_read_and_creation_separately() -> None:
     cost_fn = anthropic_cost(
         input_per_million_usd=3.00,
@@ -127,9 +150,14 @@ def test_anthropic_cache_creation_tiers_cannot_exceed_creation_total() -> None:
 def test_invalid_pricing_rate_is_rejected(rate: float) -> None:
     with pytest.raises(ValueError, match="finite, non-negative"):
         openai_cost(prompt_per_million_usd=rate, completion_per_million_usd=10.0)
+    with pytest.raises(ValueError, match="cache_write_per_million_usd"):
+        openai_cost(prompt_per_million_usd=2.0, completion_per_million_usd=10.0, cache_write_per_million_usd=rate)
 
 
-def test_cache_details_cannot_exceed_total_input() -> None:
+@pytest.mark.parametrize(
+    "details", [{"cache_read": 11}, {"cache_creation": 11}, {"cache_read": 6, "cache_creation": 5}]
+)
+def test_cache_details_cannot_exceed_total_input(details: dict[str, int]) -> None:
     cost_fn = openai_cost(
         prompt_per_million_usd=2.50,
         cached_prompt_per_million_usd=1.25,
@@ -138,7 +166,7 @@ def test_cache_details_cannot_exceed_total_input() -> None:
     response = _model_response_with_usage(
         input_tokens=10,
         output_tokens=0,
-        input_token_details={"cache_read": 11},
+        input_token_details=details,
     )
     with pytest.raises(ValueError, match="cannot exceed"):
         cost_fn(response)

@@ -216,6 +216,16 @@ gate = CyclesModelGate(
     ),
 )
 
+# For a GPT-5.6-family model with a 1.25x write rate, use its own per-million
+# prices. These numbers illustrate the calculation.
+prompt_rate = 2.00
+cost_fn = openai_cost(
+    prompt_per_million_usd=prompt_rate,
+    completion_per_million_usd=10.00,
+    cached_prompt_per_million_usd=0.20,
+    cache_write_per_million_usd=1.25 * prompt_rate,
+)
+
 # Example Claude Sonnet 4.6 rates, including both cache-write tiers.
 gate = CyclesModelGate(
     client,
@@ -232,6 +242,13 @@ gate = CyclesModelGate(
     ),
 )
 ```
+
+For [OpenAI prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching),
+`langchain-openai` maps standard-tier `cache_write_tokens` to
+`input_token_details["cache_creation"]`. The extractor subtracts reads and writes from
+the input total before pricing ordinary tokens. Each omitted cache rate defaults to
+the prompt rate. If the integration does not report writes, the extractor cannot
+distinguish them from ordinary input.
 
 Both factories read `AIMessage.usage_metadata` (LangChain's normalized usage shape, populated by `langchain-openai` and `langchain-anthropic`) and return a calculated `Amount` in `USD_MICROCENTS`. Cache reads/writes are read from `input_token_details`; Anthropic's `ephemeral_5m_input_tokens` and `ephemeral_1h_input_tokens` are priced independently when their rates are supplied. If a tier rate is omitted, those tokens use the generic cache-creation rate and then the ordinary input rate for backward compatibility. Pricing arguments are keyword-only and caller supplied—verify them against the [OpenAI](https://developers.openai.com/api/docs/pricing) or [Anthropic](https://docs.anthropic.com/en/docs/about-claude/pricing) pricing page for the exact model and cache tier you deploy.
 
